@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>e북 뷰어</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f0ece4;--surface:#fff;--border:#ddd9d0;
+  --text-primary:#1a1a18;--text-secondary:#6b6860;
+  --accent:#2d5a3d;--accent-light:#e8f0eb;
+  --shadow:0 8px 32px rgba(0,0,0,0.15);
+}
+body{font-family:'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif;background:var(--bg);color:var(--text-primary);min-height:100vh;display:flex;flex-direction:column;user-select:none}
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:0 1.5rem;height:52px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:200;gap:12px}
+.header-logo{font-size:15px;font-weight:600;color:var(--accent);white-space:nowrap}
+
+main{flex:1;display:flex;flex-direction:column;align-items:center;padding:0 0 2rem;gap:1rem}
+#loading-screen{display:flex;flex-direction:column;align-items:center;gap:1rem;margin-top:5rem}
+.spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#error-screen{display:none;flex-direction:column;align-items:center;gap:.75rem;margin-top:4rem;text-align:center}
+#error-screen .icon{font-size:48px}
+#error-screen p{font-size:14px;color:var(--text-secondary);line-height:1.7}
+#viewer-wrap{display:none;flex-direction:column;align-items:center;gap:1.25rem;width:100%}
+#flip-area{position:relative;width:80%;max-width:100%;margin-top:1.5rem}
+#canvas-container{position:relative;width:100%;overflow:hidden;border-radius:6px;box-shadow:var(--shadow);background:#fff}
+#canvas-current,#canvas-next{display:block;max-width:100%;width:100%}
+#canvas-next{position:absolute;top:0;left:0;opacity:0;pointer-events:none}
+#canvas-hl{position:absolute;top:0;left:0;pointer-events:none;z-index:5}
+@keyframes slideOutLeft{from{transform:translateX(0);opacity:1}to{transform:translateX(-100%);opacity:0}}
+@keyframes slideInRight{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes slideOutRight{from{transform:translateX(0);opacity:1}to{transform:translateX(100%);opacity:0}}
+@keyframes slideInLeft{from{transform:translateX(-100%);opacity:0}to{transform:translateX(0);opacity:1}}
+#canvas-current.out-left{animation:slideOutLeft .32s ease forwards}
+#canvas-current.out-right{animation:slideOutRight .32s ease forwards}
+#canvas-next.in-right{animation:slideInRight .32s ease forwards;opacity:1!important;pointer-events:auto}
+#canvas-next.in-left{animation:slideInLeft .32s ease forwards;opacity:1!important;pointer-events:auto}
+.side-btn{position:absolute;top:0;bottom:0;width:14%;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s;z-index:10;cursor:pointer;border-radius:6px}
+.side-btn.left{left:0;background:linear-gradient(to right,rgba(0,0,0,0.07),transparent)}
+.side-btn.right{right:0;background:linear-gradient(to left,rgba(0,0,0,0.07),transparent)}
+#flip-area:hover .side-btn{opacity:1}
+.side-btn span{font-size:30px;color:rgba(0,0,0,0.3)}
+
+#controls{display:flex;align-items:center;gap:10px;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;width:100%;flex-wrap:wrap;justify-content:center;position:sticky;top:52px;z-index:100;border-radius:0}
+.ctrl-group{display:flex;align-items:center;gap:6px}
+.ctrl-sep{width:1px;height:24px;background:var(--border)}
+button.ctrl-btn{background:transparent;border:1px solid var(--border);border-radius:6px;padding:6px 14px;font-size:13px;color:var(--text-primary);cursor:pointer;transition:background .15s,border-color .15s,color .15s;font-family:inherit}
+button.ctrl-btn:hover:not(:disabled){background:var(--accent-light);border-color:var(--accent);color:var(--accent)}
+button.ctrl-btn:disabled{opacity:.35;cursor:default}
+.page-info{font-size:13px;color:var(--text-secondary);white-space:nowrap}
+.page-info span{color:var(--text-primary);font-weight:600}
+#page-jump{width:52px;font-size:13px;text-align:center;border:1px solid var(--border);border-radius:6px;padding:5px 6px;font-family:inherit;color:var(--text-primary);background:var(--bg)}
+.zoom-label{font-size:13px;color:var(--text-secondary);min-width:38px;text-align:center}
+footer{text-align:center;padding:1.25rem;font-size:12px;color:var(--text-secondary);border-top:1px solid var(--border);background:var(--surface)}
+@media(max-width:540px){header{padding:0 .75rem}}
+</style>
+</head>
+<body>
+<header>
+  <span class="header-logo">📖 e북 뷰어</span>
+
+</header>
+<main>
+  <div id="loading-screen">
+    <div class="spinner"></div>
+    <p style="font-size:14px;color:var(--text-secondary)">파일을 불러오는 중...</p>
+  </div>
+  <div id="error-screen">
+    <span class="icon">😥</span>
+    <p>파일을 불러올 수 없습니다.<br>저장소에 <strong>book.pdf</strong> 파일이 있는지 확인해 주세요.</p>
+  </div>
+
+  <div id="viewer-wrap">
+    <div id="controls">
+      <div class="ctrl-group">
+        <button class="ctrl-btn" id="prev-btn" onclick="flipPage(-1)" disabled>&#9664; 이전</button>
+        <span class="page-info"><span id="cur-page">1</span> / <span id="total-pages">1</span></span>
+        <button class="ctrl-btn" id="next-btn" onclick="flipPage(1)">다음 &#9654;</button>
+      </div>
+      <div class="ctrl-sep"></div>
+      <div class="ctrl-group">
+        <input type="number" id="page-jump" min="1" placeholder="페이지"
+          onkeydown="if(event.key==='Enter')jumpPage()">
+        <button class="ctrl-btn" onclick="jumpPage()">이동</button>
+      </div>
+      <div class="ctrl-sep"></div>
+      <div class="ctrl-group">
+        <button class="ctrl-btn" onclick="changeZoom(-0.25)">&#8722;</button>
+        <span class="zoom-label" id="zoom-label">100%</span>
+        <button class="ctrl-btn" onclick="changeZoom(0.25)">&#43;</button>
+      </div>
+    </div>
+    <div id="flip-area">
+      <div id="canvas-container">
+        <canvas id="canvas-current"></canvas>
+        <canvas id="canvas-next"></canvas>
+      </div>
+      <div class="side-btn left"  onclick="flipPage(-1)"><span>&#8249;</span></div>
+      <div class="side-btn right" onclick="flipPage(1)"><span>&#8250;</span></div>
+    </div>
+  </div>
+</main>
+<footer>이 뷰어는 다운로드 없이 브라우저에서만 열람 가능합니다.</footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let pdfDoc=null,curPage=1,totalPages=0,scale=1.5,animating=false;
+const cc=document.getElementById('canvas-current');
+const cn=document.getElementById('canvas-next');
+const ctxC=cc.getContext('2d');
+const ctxN=cn.getContext('2d');
+
+pdfjsLib.getDocument('book.pdf').promise.then(pdf=>{
+  pdfDoc=pdf; totalPages=pdf.numPages;
+  document.getElementById('total-pages').textContent=totalPages;
+  document.getElementById('page-jump').max=totalPages;
+  document.getElementById('loading-screen').style.display='none';
+  document.getElementById('viewer-wrap').style.display='flex';
+  renderTo(1,cc,ctxC);
+}).catch(()=>{
+  document.getElementById('loading-screen').style.display='none';
+  document.getElementById('error-screen').style.display='flex';
+});
+
+function renderTo(num,cvs,ctx){
+  return pdfDoc.getPage(num).then(pg=>{
+    const vp=pg.getViewport({scale});
+    cvs.width=vp.width; cvs.height=vp.height;
+    return pg.render({canvasContext:ctx,viewport:vp}).promise;
+  });
+}
+
+function updateUI(n){
+  document.getElementById('cur-page').textContent=n;
+  document.getElementById('prev-btn').disabled=n<=1;
+  document.getElementById('next-btn').disabled=n>=totalPages;
+}
+
+function flipPage(dir){
+  if(animating)return;
+  const np=curPage+dir;
+  if(np<1||np>totalPages)return;
+  animating=true;
+  renderTo(np,cn,ctxN).then(()=>{
+    const oc=dir>0?'out-left':'out-right';
+    const ic=dir>0?'in-right':'in-left';
+    cc.classList.add(oc); cn.classList.add(ic);
+    setTimeout(()=>{
+      cc.width=cn.width; cc.height=cn.height; ctxC.drawImage(cn,0,0);
+      cc.classList.remove(oc); cn.classList.remove(ic);
+      cn.style.opacity='0'; cn.style.pointerEvents='none';
+      curPage=np; updateUI(curPage); animating=false;
+      window.scrollTo({top:0,behavior:'smooth'});
+    },340);
+  });
+}
+
+function jumpPage(){
+  const v=parseInt(document.getElementById('page-jump').value);
+  if(v>=1&&v<=totalPages&&v!==curPage){
+    const target=v;
+    const go=()=>{
+      if(curPage===target){return;}
+      if(animating){setTimeout(go,380);return;}
+      flipPage(target>curPage?1:-1);
+      setTimeout(go,380);
+    };
+    go();
+  }
+  document.getElementById('page-jump').value='';
+}
+
+let zoomLevel=1.0;
+
+function changeZoom(d){
+  zoomLevel=Math.max(0.3,Math.min(3.0, Math.round((zoomLevel+d)*100)/100));
+  document.getElementById('zoom-label').textContent=Math.round(zoomLevel*100)+'%';
+  document.getElementById('canvas-container').style.transformOrigin='top center';
+  document.getElementById('canvas-container').style.transform='scale('+zoomLevel+')';
+  document.getElementById('canvas-container').style.marginBottom=(zoomLevel-1)*cc.height*0.5+'px';
+}
+
+cc.addEventListener('contextmenu',e=>e.preventDefault());
+cc.addEventListener('dragstart',e=>e.preventDefault());
+document.addEventListener('keydown',e=>{
+  if(!pdfDoc)return;
+  if(e.key==='ArrowRight'||e.key==='ArrowDown')flipPage(1);
+  if(e.key==='ArrowLeft' ||e.key==='ArrowUp')  flipPage(-1);
+});
+document.addEventListener('wheel',e=>{if(e.ctrlKey)e.preventDefault();},{passive:false});
+document.addEventListener('keydown',e=>{if(e.ctrlKey&&(e.key==='+'||e.key==='-'||e.key==='='||e.key==='0'))e.preventDefault();});
+let tx0=0;
+document.getElementById('flip-area').addEventListener('touchstart',e=>{tx0=e.touches[0].clientX;},{passive:true});
+document.getElementById('flip-area').addEventListener('touchend',e=>{
+  const dx=e.changedTouches[0].clientX-tx0;
+  if(Math.abs(dx)>50)flipPage(dx<0?1:-1);
+});
+</script>
+</body>
+</html>
